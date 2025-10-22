@@ -1,14 +1,30 @@
 flowchart TD
-  Start[Landing Page]
-  SignUpPage[Sign Up Page]
-  SignInPage[Sign In Page]
-  AuthAPI[Authentication API Endpoint]
-  DashboardPage[Dashboard Page]
-  Start -->|Select Sign Up| SignUpPage
-  Start -->|Select Sign In| SignInPage
-  SignUpPage -->|Submit Credentials| AuthAPI
-  SignInPage -->|Submit Credentials| AuthAPI
-  AuthAPI -->|Success| DashboardPage
-  AuthAPI -->|Error| SignUpPage
-  AuthAPI -->|Error| SignInPage
-  DashboardPage -->|Click Logout| Start
+    A[Home Page] --> B[Member Login]
+    A --> C[Pengurus Login]
+    B --> D[Member Dashboard]
+    C --> E[Pengurus Dashboard]
+    D --> F[Payment Request Form]
+    D --> G[Loan Application Form]
+    F --> H[Submit Payment Request]
+    G --> I[Submit Loan Request]
+    H --> J[API Route payment submit]
+    I --> K[API Route loan submit]
+    J --> L[Supabase save payment pending]
+    K --> M[Supabase save loan pending staff approval]
+    L --> N[Staff Review]
+    M --> N
+    N --> O{Approved by Staff?}
+    O -->|Yes| P[Manager Review]
+    O -->|No| Q[Rejected]
+    P --> R{Approved by Manager?}
+    R -->|Yes| S[Treasurer Review]
+    R -->|No| Q
+    S --> T{Approved by Treasurer?}
+    T -->|Yes| U[Chairperson Review]
+    T -->|No| Q
+    U --> V{Approved by Chair?}
+    V -->|Yes| W[Final Approval]
+    V -->|No| Q
+    W --> X[Call accurate.id API]
+    X --> Y[Supabase update status to approved and posted]
+    Q --> Z[Notify User]

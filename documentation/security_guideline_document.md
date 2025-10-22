@@ -1,116 +1,102 @@
-# Security Guidelines for codeguide-starter
+# Security Guidelines for koperasi-pegawai-fullstack
 
-This document defines mandatory security principles and implementation best practices tailored to the **codeguide-starter** repository. It aligns with Security-by-Design, Least Privilege, Defense-in-Depth, and other core security tenets. All sections reference specific areas of the codebase (e.g., `/app/api/auth/route.ts`, CSS files, environment configuration) to ensure practical guidance.
-
----
+This document provides actionable security guidelines tailored to the _koperasi-pegawai-fullstack_ full-stack application. It integrates core security principles into the design, implementation, and deployment of the Member and Pengurus Portals, Supabase backend, Next.js App Router, and Accurate.id API integration.
 
 ## 1. Security by Design
-
-• Embed security from day one: review threat models whenever adding new features (e.g., new API routes, data fetching).
-• Apply “secure defaults” in Next.js configuration (`next.config.js`), enabling strict mode and disabling debug flags in production builds.
-• Maintain a security checklist in your PR template to confirm that each change has been reviewed against this guideline.
-
----
+- Embed security checks into every feature: authentication, loan workflows, payment requests, and Excel uploads.
+- Apply threat modeling to identify risks (e.g., unauthorized data exposure, injection, business logic abuse).
+- Conduct security peer reviews and automated scanning (SAST/DAST) after each major change.
 
 ## 2. Authentication & Access Control
 
-### 2.1 Password Storage
-- Use **bcrypt** (or Argon2) with a per-user salt to hash passwords in `/app/api/auth/route.ts`.
-- Enforce a strong password policy on both client and server: minimum 12 characters, mixed case, numbers, and symbols.
+### 2.1 Supabase Auth Configuration
+- Enforce strong password policies: minimum length 12, complexity requirements, history enforcement.
+- Enable MFA (email + TOTP) for Pengurus roles, especially Manager, Treasurer, and Chair.
+- Rotate and revoke session tokens on logout; use HTTP-only, Secure, SameSite=Strict cookies.
 
-### 2.2 Session Management
-- Issue sessions via Secure, HttpOnly, SameSite=strict cookies. Do **not** expose tokens to JavaScript.
-- Implement absolute and idle timeouts. For example, invalidate sessions after 30 minutes of inactivity.
-- Protect against session fixation by regenerating session IDs after authentication.
-
-### 2.3 Brute-Force & Rate Limiting
-- Apply rate limiting at the API layer (e.g., using `express-rate-limit` or Next.js middleware) on `/api/auth` to throttle repeated login attempts.
-- Introduce exponential backoff or temporary lockout after N failed attempts.
-
-### 2.4 Role-Based Access Control (Future)
-- Define user roles in your database model (e.g., `role = 'user' | 'admin'`).
-- Enforce server-side authorization checks in every protected route (e.g., in `dashboard/layout.tsx` loader functions).
-
----
+### 2.2 Role-Based Access Control (RBAC)
+- Store `role` in the Supabase `profiles` table (e.g., MEMBER, STAFF, MANAGER, TRESURER, CHAIR).
+- Enforce server-side role checks in Next.js middleware and API routes:
+  - `/app/dashboard/member/*` only accessible by MEMBER.
+  - `/app/dashboard/admin/*` only accessible by STAFF or higher.
+- Leverage Supabase Row Level Security (RLS):
+  - Create policies restricting SELECT, INSERT, UPDATE based on `auth.uid()` and `role`.
+  - Example: only STAFF can UPDATE `loan_requests` where status = ‘pending_staff_approval’.  
 
 ## 3. Input Handling & Processing
-
-### 3.1 Validate & Sanitize All Inputs
-- On **client** (`sign-up/page.tsx`, `sign-in/page.tsx`): perform basic format checks (email regex, password length).
-- On **server** (`/app/api/auth/route.ts`): re-validate inputs with a schema validator (e.g., `zod`, `Joi`).
-- Reject or sanitize any unexpected fields to prevent injection attacks.
-
-### 3.2 Prevent Injection
-- If you introduce a database later, always use parameterized queries or an ORM (e.g., Prisma) rather than string concatenation.
-- Avoid dynamic `eval()` or template rendering with unsanitized user input.
-
-### 3.3 Safe Redirects
-- When redirecting after login or logout, validate the target against an allow-list to prevent open redirects.
-
----
+- Use Zod or a similar schema library to validate all incoming JSON/form payloads on the server.
+- Apply server-side validation for:  
+  - Loan amount (numeric range, no negative values).  
+  - File uploads (Excel) – whitelist extensions `.xlsx`, `.xls`, maximum size 5 MB.  
+- Prevent injection attacks by using the Supabase client’s parameterized queries; never concatenate raw user input.
+- Sanitize any rich text or file names; remove path separators to prevent directory traversal.
 
 ## 4. Data Protection & Privacy
 
-### 4.1 Encryption & Secrets
-- Enforce HTTPS/TLS 1.2+ for all front-end ↔ back-end communications.
-- Never commit secrets—use environment variables and a secrets manager (e.g., AWS Secrets Manager, Vault).
+### 4.1 Encryption
+- Enforce TLS 1.2+ for all front-end ↔ backend communication (Vercel default with HSTS enabled).
+- Ensure Supabase storage buckets use server-side encryption for at-rest files (loan docs, Excel uploads).
 
-### 4.2 Sensitive Data Handling
-- Do ​not​ log raw passwords, tokens, or PII in server logs. Mask or redact any user identifiers.
-- If storing PII in `data.json` or a future database, classify it and apply data retention policies.
-
----
+### 4.2 Secrets Management
+- Store Supabase and Accurate.id API keys only in environment variables (`NEXT_PUBLIC_` only for non-sensitive public settings).
+- Use Vercel’s Environment Secrets feature; never commit `.env.local` to version control.
+- Rotate API keys periodically and immediately revoke compromised keys.
 
 ## 5. API & Service Security
 
-### 5.1 HTTPS Enforcement
-- In production, redirect all HTTP traffic to HTTPS (e.g., via Vercel’s redirect rules or custom middleware).
+### 5.1 Next.js API Routes
+- Prefix routes with `/api/*`; require authentication middleware on all business endpoints.
+- Validate JWT in `Authorization` header; verify signature, issuer, and expiration.
 
-### 5.2 CORS
-- Configure `next.config.js` or API middleware to allow **only** your front-end origin (e.g., `https://your-domain.com`).
+### 5.2 Rate Limiting & Throttling
+- Implement rate limiting (e.g., 100 requests/min per IP) on login, loan submission, and Accurate.id proxy endpoints.
+- Use a Redis or in-memory store to track request counts.
 
-### 5.3 API Versioning & Minimal Exposure
-- Version your API routes (e.g., `/api/v1/auth`) to handle future changes without breaking clients.
-- Return only necessary fields in JSON responses; avoid leaking internal server paths or stack traces.
-
----
+### 5.3 CORS and CSRF
+- Configure CORS to allow only the official domain (e.g., `https://app.yourdomain.com`).
+- Protect state-changing POST/PUT/DELETE endpoints with CSRF tokens (synchronizer token pattern).
 
 ## 6. Web Application Security Hygiene
-
-### 6.1 CSRF Protection
-- Use anti-CSRF tokens for any state-changing API calls. Integrate Next.js CSRF middleware or implement synchronizer tokens stored in cookies.
-
-### 6.2 Security Headers
-- In `next.config.js` (or a custom server), add these headers:
-  - `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`
+- Set HTTP security headers via Next.js `headers()` API:
+  - `Content-Security-Policy` to restrict scripts/styles to self and approved CDNs.
+  - `X-Frame-Options: SAMEORIGIN`
   - `X-Content-Type-Options: nosniff`
-  - `X-Frame-Options: DENY`
-  - `Referrer-Policy: no-referrer-when-downgrade`
-  - `Content-Security-Policy`: restrict script/style/src to self and trusted CDNs.
-
-### 6.3 Secure Cookies
-- Set `Secure`, `HttpOnly`, `SameSite=Strict` on all cookies. Avoid storing sensitive data in `localStorage`.
-
-### 6.4 Prevent XSS
-- Escape or encode all user-supplied data in React templates. Avoid `dangerouslySetInnerHTML` unless content is sanitized.
-
----
+  - `Referrer-Policy: strict-origin-when-cross-origin`
+  - `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`
+- Secure cookies: `HttpOnly; Secure; SameSite=Strict`.
+- Avoid storing PII in `localStorage` or `sessionStorage`.
+- Use Subresource Integrity (SRI) for any third-party scripts.
 
 ## 7. Infrastructure & Configuration Management
-
-- Harden your hosting environment (e.g., Vercel/Netlify) by disabling unnecessary endpoints (GraphQL/GraphiQL playgrounds in production).
-- Rotate secrets and API keys regularly via your secrets manager.
-- Maintain minimal privileges: e.g., database accounts should only have read/write on required tables.
-- Keep Node.js, Next.js, and all system packages up to date.
-
----
+- Harden Docker container images: use minimal base images (e.g., `node:18-alpine`), remove build tools after installation.
+- Disable Next.js React Developer Tools and verbose error frames in production.
+- Restrict open ports in your cloud environment: only 443 (HTTPS) and 80 (redirect) should be exposed.
+- Automate dependency updates and security patches using Dependabot or Renovate.
 
 ## 8. Dependency Management
+- Use `package-lock.json` or `yarn.lock` to pin all versions.
+- Regularly scan `node_modules` for known vulnerabilities (e.g., via Snyk, npm audit).
+- Remove unused dependencies; minimize the inclusion of large UI or utility libraries.
 
-- Commit and maintain `package-lock.json` to guarantee reproducible builds.
-- Integrate a vulnerability scanner (e.g., GitHub Dependabot, Snyk) to monitor and alert on CVEs in dependencies.
-- Trim unused packages; each added library increases the attack surface.
+## 9. File Upload & Excel Processing
+- Parse Excel files (`xlsx`) within a secure Next.js API route; do not parse on the client.
+- Validate each record against a Zod schema before database insertion.
+- Store uploads in a dedicated private Supabase storage bucket, with RLS restricting read/write to authorized roles.
+
+## 10. Accurate.id API Integration
+- Encapsulate all Accurate.id calls in `lib/accurate.ts`; centralize OAuth/token refresh logic.
+- Wrap external HTTP calls in `try-catch`; log errors without exposing stack traces to users.
+- Validate responses against expected schemas to detect tampering or API contract changes.
+
+## 11. Logging & Monitoring
+- Log all authentication events, approval actions, failures, and critical business events (loan approvals) to a centralized log service.
+- Mask sensitive fields in logs (PII, API keys).
+- Configure alerts for suspicious activity patterns (e.g., repeated failed logins, unusual API volume).
+
+## 12. Incident Response & Recovery
+- Maintain a runbook for key incident scenarios: compromised key, data breach, availability outage.
+- Regularly back up Supabase database and storage; verify restoration procedure quarterly.
+- Enforce disaster recovery testing in staging before production.
 
 ---
-
-Adherence to these guidelines will ensure that **codeguide-starter** remains secure, maintainable, and resilient as it evolves. Regularly review and update this document to reflect new threats and best practices.
+By following these guidelines, the _koperasi-pegawai-fullstack_ application will be resilient against common threats, maintain data privacy, and deliver secure cooperative management workflows for both members and Pengurus.

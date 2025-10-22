@@ -1,179 +1,189 @@
-# Backend Structure Document
+# Backend Structure Document for koperasi-pegawai-fullstack
 
-This document outlines the backend architecture, hosting, and infrastructure for the **codeguide-starter** project. It uses plain language so anyone can understand how the backend is set up and how it supports the application.
+This document explains the backend architecture and infrastructure for the Koperasi Pegawai application. It’s written in plain language so anyone can understand how the pieces fit together and why they were chosen.
 
 ## 1. Backend Architecture
 
-- **Framework and Design Pattern**
-  - We use **Next.js API Routes** to handle all server-side logic. These routes live alongside the frontend code in the same repository, making development and deployment simpler.
-  - The backend follows a **layered pattern**:
-    1. **API Layer**: Receives requests (login, registration, data fetch).  
-    2. **Service Layer**: Contains the core business logic (user validation, password hashing).  
-    3. **Data Access Layer**: Talks to the database via a simple ORM (e.g., Prisma or TypeORM).
+### Overall Design
+- We’re using Next.js (App Router) as our backend framework, which lets us write server-side logic alongside frontend pages.
+- TypeScript ensures we catch errors early by enforcing types throughout the code.
+- We follow a **modular pattern**:
+  - **`app/api/`** holds all our API routes.
+  - **`lib/`** contains utility modules (for example, a client for the accurate.id API).
+  - **`components/`** holds reusable UI pieces, even though they run on the server side or client side.
+- We use a **service layer** approach for business rules (loan simulations, approval workflows) so that logic is not mixed in our route handlers.
 
-- **Scalability**
-  - Stateless API routes can scale horizontally—new instances can spin up on demand.  
-  - We can add caching or a message queue (e.g., Redis or RabbitMQ) without changing the core code.
+### Scalability
+- Next.js API routes are serverless functions (on Vercel), which automatically scale with demand.
+- Supabase (built on PostgreSQL) scales vertically and horizontally for your growing user base.
+- Containerization with Docker ensures consistent behavior across development, testing, and production.
 
-- **Maintainability**
-  - Code for each feature is grouped by route (authentication, dashboard).  
-  - A service layer separates complex logic from request handling.
-
-- **Performance**
-  - Lightweight Node.js handlers keep response times low.  
-  - Future use of database connection pooling and Redis for caching repeated queries.
+### Maintainability and Performance
+- Clear folder structure makes it easy to find and update code.
+- Shared modules in `lib/` and `services/` reduce duplicate code.
+- Caching headers and Vercel’s global CDN speed up responses.
+- Real-time updates from Supabase keep dashboards in sync without manual refresh.
 
 ## 2. Database Management
 
-- **Database Choice**
-  - We recommend **PostgreSQL** for structured data and reliable transactions.  
-  - In-memory caching can be added later with **Redis** for session tokens or frequently read data.
+### Technologies Used
+- Database type: **SQL**
+- Database system: **PostgreSQL**, managed by **Supabase**
+- Database client: **@supabase/supabase-js**
+- Authentication & Authorization: **Supabase Auth** with Row Level Security (RLS)
+- File storage: **Supabase Storage** for document uploads
 
-- **Data Storage and Access**
-  - Use an ORM like **Prisma** or **TypeORM** to map JavaScript/TypeScript objects to database tables.
-  - Connection pooling ensures efficient use of database connections under load.
-  - Migrations track schema changes over time, keeping development, staging, and production in sync.
-
-- **Data Practices**
-  - Passwords are never stored in plain text—they are salted and hashed with **bcrypt** before saving.
-  - All outgoing data is typed and validated to prevent malformed records.
+### Data Structure and Practices
+- Data is organized in four main tables: `profiles`, `loan_requests`, `payment_requests`, and `savings_records`.
+- Role-based access is enforced using RLS policies in Supabase, so members only see their own data and staff see what they’re allowed to.
+- We use migrations in Supabase or SQL scripts to version-control schema changes.
+- All sensitive configurations (API keys, database URL) are stored as environment variables.
 
 ## 3. Database Schema
 
-### Human-Readable Format
+Below is a human-readable overview of our tables, followed by SQL definitions.
 
-- **Users**
-  - **id**: Unique identifier  
-  - **email**: User’s email address (unique)  
-  - **password_hash**: Securely hashed password  
-  - **created_at**: Account creation timestamp
-
-- **Sessions**
-  - **id**: Unique session record  
-  - **user_id**: Links to a user  
-  - **token**: Random string for authentication  
-  - **expires_at**: When the token stops working  
-  - **created_at**: When the session was created
-
-- **DashboardItems** *(optional for dynamic data)*
-  - **id**: Unique record  
-  - **title**: Item title  
-  - **content**: Item details  
-  - **created_at**: When the item was added
+### Tables Overview
+- **profiles**: holds user info and roles (member, staff, manager, treasurer, chair).
+- **loan_requests**: stores loan applications, amounts, terms, status, and document URLs.
+- **payment_requests**: stores withdrawal/payment requests, amounts, descriptions, and status.
+- **savings_records**: stores monthly savings entries imported from Excel, linked to each member.
 
 ### SQL Schema (PostgreSQL)
 ```sql
--- Users table
-CREATE TABLE users (
-  id SERIAL PRIMARY KEY,
-  email VARCHAR(255) UNIQUE NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
+-- Profiles
+CREATE TABLE profiles (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email        text UNIQUE NOT NULL,
+  full_name    text NOT NULL,
+  role         text NOT NULL CHECK (role IN ('MEMBER','STAFF','MANAGER','TREASURER','CHAIR')),
+  created_at   timestamptz DEFAULT now(),
+  updated_at   timestamptz DEFAULT now()
 );
 
--- Sessions table
-CREATE TABLE sessions (
-  id SERIAL PRIMARY KEY,
-  user_id INT REFERENCES users(id) ON DELETE CASCADE,
-  token VARCHAR(255) UNIQUE NOT NULL,
-  expires_at TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
+-- Loan Requests
+CREATE TABLE loan_requests (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id           uuid REFERENCES profiles(id),
+  amount              numeric(12,2) NOT NULL,
+  term_months         integer NOT NULL,
+  status              text NOT NULL,
+  document_url        text,
+  created_at          timestamptz DEFAULT now(),
+  updated_at          timestamptz DEFAULT now()
 );
 
--- Dashboard items table
-CREATE TABLE dashboard_items (
-  id SERIAL PRIMARY KEY,
-  title TEXT NOT NULL,
-  content TEXT,
-  created_at TIMESTAMPTZ DEFAULT now()
+-- Payment Requests
+CREATE TABLE payment_requests (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id           uuid REFERENCES profiles(id),
+  amount              numeric(12,2) NOT NULL,
+  description         text,
+  status              text NOT NULL,
+  created_at          timestamptz DEFAULT now(),
+  updated_at          timestamptz DEFAULT now()
 );
-```  
+
+-- Savings Records
+CREATE TABLE savings_records (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id           uuid REFERENCES profiles(id),
+  month               integer NOT NULL,
+  year                integer NOT NULL,
+  amount              numeric(12,2) NOT NULL,
+  created_at          timestamptz DEFAULT now(),
+  updated_at          timestamptz DEFAULT now()
+);
+```
 
 ## 4. API Design and Endpoints
 
-- **Approach**: We follow a **RESTful** style, grouping related endpoints under `/api` directories.
+We’re using RESTful endpoints built as Next.js API routes. All endpoints live under `app/api/`.
 
-- **Key Endpoints**
-  - `POST /api/auth/register`  
-    • Accepts `{ email, password }`  
-    • Creates a new user and issues a session token  
-  - `POST /api/auth/login`  
-    • Accepts `{ email, password }`  
-    • Verifies credentials and returns a session token  
-  - `POST /api/auth/logout`  
-    • Invalidates the session token on the server  
-  - `GET /api/dashboard/data`  
-    • Requires a valid session  
-    • Returns user-specific data or dashboard items  
+### Key Endpoints
 
-- **Communication**
-  - Frontend sends JSON requests; backend replies with JSON and appropriate HTTP status codes.  
-  - Protected routes check for a valid session token (in cookies or Authorization header).
+**Authentication (handled by Supabase Auth)**
+- `/api/auth/signup`  (POST): Create new user
+- `/api/auth/login`   (POST): User login
+
+**Profiles & Sync**
+- `/api/accurate/employees` (GET): Fetch and sync employee list from accurate.id
+- `/api/profiles`          (GET): List current user’s profile
+
+**Loan Workflow**
+- `/api/loans/submit`       (POST): Member submits a new loan
+- `/api/loans/[id]/approve` (PUT): Approve or reject at each role level
+- `/api/loans/[id]`         (GET): Get details and status of one loan
+
+**Payment Workflow**
+- `/api/payments/submit`       (POST): Member submits a new payment request
+- `/api/payments/[id]/approve` (PUT): Staff actions on the request
+- `/api/payments/[id]`         (GET): Fetch one payment request
+
+**Savings Upload**
+- `/api/savings/upload`      (POST): Admin uploads Excel file for monthly savings
+
+**Accurate.id Integration**
+- `/api/accurate/journal`    (POST): Post final journal voucher after approval
+
+Each route has validation (using Zod), error handling, and checks user roles on the server.
 
 ## 5. Hosting Solutions
 
-- **Cloud Provider**:  
-  - **Vercel** (recommended) offers seamless Next.js deployments, auto-scaling, and built-in CDN.  
-  - Alternatively, **Netlify** or any Node.js-capable host will work.
-
-- **Benefits**
-  - **Reliability**: Global servers and failover across regions.  
-  - **Scalability**: Auto-scale serverless functions based on traffic.  
-  - **Cost-Effectiveness**: Pay-per-use model means low cost for small projects.
+- **Vercel** hosts our Next.js application and serverless API routes.
+  - Global CDN for static assets
+  - Auto-scaling serverless functions for APIs
+  - Easy environment variable management
+- **Supabase** hosts the PostgreSQL database, Auth, and Storage.
+  - Built-in database backups and metrics
+  - Scales with growing data and traffic
+- Local development is containerized with **Docker** for consistency.
 
 ## 6. Infrastructure Components
 
-- **Load Balancer**
-  - Provided by the hosting platform—distributes API requests across function instances.
-
-- **CDN (Content Delivery Network)**
-  - Vercel’s global edge network caches static assets (CSS, JS, images) for faster page loads.
-
-- **Caching**
-  - **Redis** (optional) for session storage or caching dashboard queries to reduce database load.
-
-- **Object Storage**
-  - For file uploads or backups, integrate with AWS S3 or similar services.
-
-- **Message Queue**
-  - In future, use **RabbitMQ** or **Kafka** for background tasks (e.g., email notifications).
+- **Load Balancer**: Vercel’s edge network automatically distributes traffic.
+- **CDN & Caching**: Static files and SSR pages cached at edge locations for fast delivery.
+- **Real-Time Layer**: Supabase’s real-time subscriptions push updates to dashboards instantly.
+- **Storage**: Supabase Storage holds uploaded documents securely.
+- **Environment Variables**: Keys for Supabase and accurate.id are stored securely in Vercel and local `.env`.
 
 ## 7. Security Measures
 
 - **Authentication & Authorization**
-  - Passwords hashed with **bcrypt** and salted.  
-  - Session tokens stored in secure, HttpOnly cookies or Authorization headers.  
-  - Protected endpoints verify tokens before proceeding.
-
-- **Data Encryption**
-  - **HTTPS/TLS** encrypts data in transit.  
-  - Database connections use SSL to encrypt data between the app and the database.
-
+  - Supabase Auth issues JWTs for secure API access.
+  - Row Level Security in PostgreSQL ensures data isolation by role.
+- **Encryption**
+  - HTTPS everywhere (Vercel and Supabase enforce TLS).
+  - Data-at-rest encryption in Supabase’s managed database.
 - **Input Validation**
-  - Every incoming request is validated (e.g., valid email format, password length) to prevent SQL injection or other attacks.
-
-- **Web Security Best Practices**
-  - Enable **CORS** policies to limit allowed origins.  
-  - Use **CSRF tokens** or same-site cookies to prevent cross-site requests.  
-  - Set secure headers with **Helmet** or a similar middleware.
+  - Zod schemas on every API route to block invalid data.
+- **Secrets Management**
+  - All API keys in environment variables (never checked into source control).
+- **Error Handling & Logging**
+  - Try-catch around external calls (Supabase, accurate.id) with clear error messages.
 
 ## 8. Monitoring and Maintenance
 
-- **Performance Monitoring**
-  - Integrate **Sentry** or **LogRocket** for real-time crash reporting and performance tracing.  
-  - Use Vercel’s built-in analytics to track request latencies and error rates.
-
-- **Logging**
-  - Structured logs (JSON) for all API requests and errors, shipped to a log management service like **Datadog** or **Logflare**.
-
-- **Health Checks**
-  - Define a `/health` endpoint that returns a 200 status if the service is up and the database is reachable.
-
-- **Maintenance Strategies**
-  - Automated migrations run on deploy to keep the database schema up to date.  
-  - Scheduled dependency audits and security scans (e.g., `npm audit`).
-  - Regular backups of the database (daily or weekly depending on usage).
+- **Monitoring Tools**
+  - Vercel Analytics for request volumes and errors
+  - Supabase’s dashboard for database performance and logs
+- **Error Tracking**
+  - Integrate Sentry or a similar tool to catch uncaught exceptions in API routes
+- **Backups & Updates**
+  - Supabase daily backups of the database
+  - Use migrations or SQL scripts to version schema updates
+- **Maintenance Practices**
+  - Automated tests (Vitest/Jest for unit, Cypress for end-to-end)
+  - CI/CD via GitHub → Vercel for smooth deployments
+  - Scheduled sync job (cron) to refresh employee data from accurate.id if needed
 
 ## 9. Conclusion and Overall Backend Summary
 
-The backend for **codeguide-starter** is built on Next.js API Routes and Node.js, paired with PostgreSQL for data and optional Redis for caching. It follows a clear layered architecture that keeps code easy to maintain and extend. With RESTful endpoints for authentication and data, secure practices like password hashing and HTTPS, and hosting on Vercel for scalability and global performance, this setup meets the project’s goals for a fast, secure, and developer-friendly foundation. Future enhancements—such as background job queues, advanced monitoring, or richer data models—can be added without disrupting the core structure.
+Our backend is built around Next.js API routes, a Supabase-managed PostgreSQL database, and secure integration with the accurate.id API. It’s designed to:
+
+- Scale automatically with serverless functions and a managed database.
+- Keep things maintainable with a clear folder structure, shared services, and type safety.
+- Deliver fast responses through CDN caching and real-time subscriptions.
+- Stay secure with JWTs, RLS, encrypted connections, and strict validation.
+
+This setup aligns perfectly with the project’s goals: easy member logins, robust multi-level approvals, seamless data sync with accurate.id, and reliable reporting and uploads—all while keeping operations smooth for both members and cooperative staff.

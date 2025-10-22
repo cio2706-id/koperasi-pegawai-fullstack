@@ -1,117 +1,95 @@
-# Project Requirements Document: codeguide-starter
-
----
+# Project Requirements Document (PRD)
 
 ## 1. Project Overview
 
-The **codeguide-starter** project is a boilerplate web application that provides a ready-made foundation for any web project requiring secure user authentication and a post-login dashboard. It sets up the common building blocks—sign-up and sign-in pages, API routes to handle registration and login, and a simple dashboard interface driven by static data. By delivering this skeleton, it accelerates development time and ensures best practices are in place from day one.
+Koperasi Pegawai Fullstack is a web application designed to streamline the operations of an employee cooperative. It provides two distinct portals—one for cooperative members (to view savings, request payments, and apply for loans) and one for administrative staff (Pengurus) to review, approve, and track those requests. By integrating with Accurate.id’s API, it automates data synchronization for employee records and journal entries, replacing error-prone manual spreadsheets and improving operational accuracy.
 
-This starter kit is being built to solve the friction developers face when setting up repeated common tasks: credential handling, session management, page routing, and theming. Key objectives include: 1) delivering a fully working authentication flow (registration & login), 2) providing a gated dashboard area upon successful login, 3) establishing a clear, maintainable project structure using Next.js and TypeScript, and 4) demonstrating a clean theming approach with global and section-specific CSS. Success is measured by having an end-to-end login journey in under 200 lines of code and zero runtime type errors.
-
----
+This application is being built to reduce administrative overhead, ensure data consistency, and give members and staff a modern, responsive interface. Key objectives include: 1) providing secure, role-based access for members and Pengurus; 2) implementing a multi-level approval workflow for loan and payment requests; and 3) automating journal voucher postings to Accurate.id once approvals are finalized. Success will be measured by achieving under-2-second page loads, zero manual data re-entry between the cooperative system and Accurate.id, and positive user feedback on ease of use.
 
 ## 2. In-Scope vs. Out-of-Scope
 
-### In-Scope (Version 1)
-- User registration (sign-up) form with validation
-- User login (sign-in) form with validation
-- Next.js API routes under `/api/auth/route.ts` handling:
-  - Credential validation
-  - Password hashing (e.g., bcrypt)
-  - Session creation or JWT issuance
-- Protected dashboard pages under `/dashboard`:
-  - `layout.tsx` wrapping dashboard content
-  - `page.tsx` rendering static data from `data.json`
-- Global application layout in `/app/layout.tsx`
-- Basic styling via `globals.css` and `dashboard/theme.css`
-- TypeScript strict mode enabled
+**In-Scope (Version 1.0):**
+- Member login/registration and Pengurus login via Supabase Auth
+- Role-Based Access Control (Member vs. Staff/Manager/Treasurer/Chair)
+- Home page with a Payment Request Form (amount, date picker, file upload)
+- Member Dashboard: view savings data, loan history, request new loan
+- Loan Application Form: loan amount simulation, repayment schedule, document uploads
+- Multi-Level Approval Workflow: staff → manager → treasurer → chair
+- Integration with Accurate.id API: sync employee profiles, post journal vouchers
+- Excel upload of monthly savings data (parse via `xlsx` library)
+- Dashboards with data tables and interactive charts (savings trends, pending requests)
+- Real-time updates (Supabase Realtime Subscriptions)
+- Input validation (Zod schemas) and error handling in all API routes
+- Containerized development environment (Docker) and deployment on Vercel
 
-### Out-of-Scope (Later Phases)
-- Integration with a real database (PostgreSQL, MongoDB, etc.)
-- Advanced authentication flows (password reset, email verification, MFA)
-- Role-based access control (RBAC)
-- Multi-tenant or white-label theming
-- Unit, integration, or end-to-end testing suites
-- CI/CD pipeline and production deployment scripts
-
----
+**Out-of-Scope (Planned Later):**
+- Native mobile applications (iOS/Android)
+- Integration with external payment gateways or third-party financial services
+- Offline mode or Progressive Web App (PWA) support
+- Advanced reporting beyond built-in dashboards (export to PDF, CSV)
+- Custom theming beyond light/dark mode toggle
+- AI-powered features (chatbots, recommendations)
 
 ## 3. User Flow
 
-A new visitor lands on the root URL and sees a welcome page with options to **Sign Up** or **Sign In**. If they choose Sign Up, they fill in their email, password, and hit “Create Account.” The form submits to `/api/auth/route.ts`, which hashes the password, creates a new user session or token, and redirects them to the dashboard. If any input is invalid, an inline error message explains the issue (e.g., “Password too short”).
+A typical cooperative member lands on the public Home page, browses informational content, and can initiate a payment request directly from the homepage form. If not already authenticated, they sign up or log in via Supabase Auth, then land on their Member Dashboard. Here they see a summary of their savings (imported via monthly Excel uploads) and loan history (including accurate.id journal vouchers). To apply for a loan, the member clicks “New Loan,” completes a form with amount simulations, repayment options, and document uploads, then submits. A confirmation toast appears, and the loan status changes to “Pending Staff Approval.”
 
-Once authenticated, the user is taken to the `/dashboard` route. Here they see a sidebar or header defined by `dashboard/layout.tsx`, and the main panel pulls in static data from `data.json`. They can log out (if that control is present), but otherwise their entire session is managed by server-side cookies or tokens. Returning users go directly to Sign In, submit credentials, and upon success they land back on `/dashboard`. Any unauthorized access to `/dashboard` redirects back to Sign In.
-
----
+A Pengurus user logs in and lands on the Admin Dashboard, where two tables list pending payment and loan requests. They click into a request to view details in a modal, then either “Approve” or “Reject.” Approvals advance the request through staff → manager → treasurer → chair levels. Once the chairperson gives final approval, the system automatically calls the Accurate.id API to post a journal voucher and updates the request status to “Approved & Posted.” Real-time updates ensure both members and other admins see status changes without refreshing the page.
 
 ## 4. Core Features
 
-- **Sign-Up Page (`/app/sign-up/page.tsx`)**: Form fields for email & password, client-side validation, POST to `/api/auth`.
-- **Sign-In Page (`/app/sign-in/page.tsx`)**: Form fields for email & password, client-side validation, POST to `/api/auth`.
-- **Authentication API (`/app/api/auth/route.ts`)**: Handles both registration and login based on HTTP method, integrates password hashing (bcrypt) and session or JWT logic.
-- **Global Layout (`/app/layout.tsx` + `globals.css`)**: Shared header, footer, and CSS resets across all pages.
-- **Dashboard Layout (`/app/dashboard/layout.tsx` + `dashboard/theme.css`)**: Sidebar or top nav for authenticated flows, section-specific styling.
-- **Dashboard Page (`/app/dashboard/page.tsx`)**: Reads `data.json`, renders it as cards or tables.
-- **Static Data Source (`/app/dashboard/data.json`)**: Example dataset to demo dynamic rendering.
-- **TypeScript Configuration**: `tsconfig.json` with strict mode and path aliases (if any).
-
----
+- **Authentication & Role Management**: Supabase Auth with roles (`MEMBER`, `STAFF`, `MANAGER`, `TREASURER`, `CHAIR`) stored in `profiles` table; Row Level Security policies.
+- **Public Home Page**: Informational content plus a Payment Request Form with date picker and file upload.
+- **Member Dashboard**: Data tables showing savings records and past loan requests; buttons to start new requests.
+- **Loan Application Form**: Loan amount simulator, repayment schedule preview, required document uploads (Supabase Storage).
+- **Multi-Level Approval Workflow**: State machine status transitions (`pending_staff`, `pending_manager`, `pending_treasurer`, `pending_chair`, `approved_and_posted`, `rejected`).
+- **Admin Dashboard**: Tables and charts for pending requests; approval/reject modals.
+- **Data Visualization**: Interactive charts (savings trends, loan distribution) using `chart-area-interactive` component.
+- **Accurate.id Integration**: `lib/accurate.ts` service to fetch employee profiles and post journal vouchers; secure server-side API routes.
+- **Excel Upload & Parsing**: Secure API route using `xlsx` to parse uploaded .xlsx file and bulk insert into `savings_records`.
+- **Real-Time Updates**: Supabase Realtime for live UI updates without full page reloads.
+- **Input Validation & Error Handling**: Zod schemas and try-catch blocks in all server actions; user-friendly error messages.
 
 ## 5. Tech Stack & Tools
 
-- **Framework**: Next.js (App Router) for file-based routing, SSR/SSG, and API routes.
-- **Language**: TypeScript for type safety.
-- **UI Library**: React 18 for component-based UI.
-- **Styling**: Plain CSS via `globals.css` (global reset) and `theme.css` (sectional styling). Can easily migrate to CSS Modules or Tailwind in the future.
-- **Backend**: Node.js runtime provided by Next.js API routes.
-- **Password Hashing**: bcrypt (npm package).
-- **Session/JWT**: NextAuth.js or custom JWT logic (to be decided in implementation).
-- **IDE & Dev Tools**: VS Code with ESLint, Prettier extensions. Optionally, Cursor.ai for AI-assisted coding.
-
----
+- **Frontend**: Next.js (App Router) with TypeScript
+- **Styling/UI**: Tailwind CSS v4, shadcn/ui component library, next-themes for dark mode
+- **State & Forms**: React Hook Form for complex forms; Zod for schema validation
+- **Backend**: Next.js API Routes and Server Actions, Supabase client (`@supabase/supabase-js`)
+- **Database & Auth**: Supabase PostgreSQL, Supabase Auth, Row Level Security
+- **Storage**: Supabase Storage for document uploads
+- **Real-Time**: Supabase Realtime Subscriptions
+- **External API**: Accurate.id API via custom `lib/accurate.ts`
+- **File Parsing**: `xlsx` library for Excel uploads
+- **Deployment & Dev**: Docker for local dev; Vercel for production
+- **IDE & Plugins**: VSCode with Next.js and Supabase extensions; optional Cursor/Windsurf for AI-assisted coding
 
 ## 6. Non-Functional Requirements
 
-- **Performance**: Initial page load under 200 ms on a standard broadband connection. API responses under 300 ms.
-- **Security**:
-  - HTTPS only in production.
-  - Proper CORS, CSRF protection for API routes.
-  - Secure password storage (bcrypt with salt).
-  - No credentials or secrets checked into version control.
-- **Scalability**: Structure must support adding database integration, caching layers, and advanced auth flows without rewiring core app.
-- **Usability**: Forms should give real-time feedback on invalid input. Layout must be responsive (mobile > 320 px).
-- **Maintainability**: Code must adhere to TypeScript strict mode. Linting & formatting enforced by ESLint/Prettier.
-
----
+- **Performance**: Page loads < 2 seconds; API response < 500ms under normal load
+- **Security**: All API keys in environment variables; enforce HTTPS; use CSP headers; sanitize inputs; implement Supabase RLS
+- **Usability**: WCAG 2.1 AA accessibility standards; mobile-responsive design; clear form validation feedback
+- **Scalability**: Support up to 1,000 concurrent users; easy to add new roles/workflows
+- **Reliability**: 99.9% uptime SLA on Vercel/Supabase; retry logic for external API calls
 
 ## 7. Constraints & Assumptions
 
-- **No Database**: Dashboard uses only `data.json`; real database integration is deferred.
-- **Node Version**: Requires Node.js >= 14.
-- **Next.js Version**: Built on Next.js 13+ App Router.
-- **Authentication**: Assumes availability of bcrypt or NextAuth.js at implementation time.
-- **Hosting**: Targets serverless or Node.js-capable hosting (e.g., Vercel, Netlify).
-- **Browser Support**: Modern evergreen browsers; no IE11 support required.
-
----
+- Accurate.id API credentials are available and stable
+- Supabase features (Auth, RLS, Realtime) remain free or within usage limits
+- Users access the app on modern browsers (Chrome, Firefox, Edge, Safari)
+- No offline or PWA behavior is required
+- Network latency is reasonable for real-time updates
+- Hosting on Vercel and Supabase is acceptable for data residency
 
 ## 8. Known Issues & Potential Pitfalls
 
-- **Static Data Limitation**: `data.json` is only for demo. A real API or database will be needed to avoid stale data.
-  *Mitigation*: Define a clear interface for data fetching so swapping to a live endpoint is trivial.
-
-- **Global CSS Conflicts**: Using global styles can lead to unintended overrides.
-  *Mitigation*: Plan to migrate to CSS Modules or utility-first CSS in Phase 2.
-
-- **API Route Ambiguity**: Single `/api/auth/route.ts` handling both sign-up and sign-in could get complex.
-  *Mitigation*: Clearly branch on HTTP method (`POST /register` vs. `POST /login`) or split into separate files.
-
-- **Lack of Testing**: No test suite means regressions can slip in.
-  *Mitigation*: Build a minimal Jest + React Testing Library setup in an early iteration.
-
-- **Error Handling Gaps**: Client and server must handle edge cases (network failures, malformed input).
-  *Mitigation*: Define a standard error response schema and show user-friendly messages.
+- **Accurate.id Rate Limits**: Implement exponential backoff and request batching to avoid throttling
+- **Large Excel Files**: For very large uploads, implement chunked parsing or file size limits to prevent timeouts
+- **RLS Misconfiguration**: Thoroughly test Supabase Row Level Security policies to avoid unauthorized data access
+- **Concurrent Approvals**: Race conditions if two admins act on the same request simultaneously; use database transactions or status locks
+- **Time Zone Handling**: Ensure date pickers and API calls consistently use UTC or a specified zone to avoid off-by-one errors
+- **Environment Drift**: Keep `.env.example` updated; document all required variables to avoid missing configs in deployment
 
 ---
 
-This PRD should serve as the single source of truth for the AI model or any developer generating the next set of technical documents: Tech Stack Doc, Frontend Guidelines, Backend Structure, App Flow, File Structure, and IDE Rules. It contains all functional and non-functional requirements with no ambiguity, enabling seamless downstream development.
+This PRD captures all major requirements and guides the AI model toward subsequent Technical Stack, Frontend Guidelines, Backend Structure, and App Flow documents without ambiguity.
